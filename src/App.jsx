@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import Lobby from './components/Lobby';
@@ -48,15 +48,15 @@ const Sparks = React.forwardRef((props, ref) => {
 
   React.useImperativeHandle(ref, () => ({
     trigger(point) {
-      const sparkCount = 15;
+      const sparkCount = 18;
       const newSparks = [];
       for (let i = 0; i < sparkCount; i++) {
         newSparks.push({
           pos: point.clone(),
           vel: new THREE.Vector3(
-            (Math.random() - 0.5) * 5,
-            Math.random() * 5 + 1.5,
-            (Math.random() - 0.5) * 5
+            (Math.random() - 0.5) * 6,
+            Math.random() * 5.5 + 1.8,
+            (Math.random() - 0.5) * 6
           ),
           age: 0,
           id: Math.random()
@@ -77,7 +77,7 @@ const Sparks = React.forwardRef((props, ref) => {
           // Add velocity
           p.pos.addScaledVector(p.vel, d);
           // Apply gravity
-          p.vel.y -= 10 * d;
+          p.vel.y -= 12 * d;
           p.age += d;
           return p;
         })
@@ -89,15 +89,73 @@ const Sparks = React.forwardRef((props, ref) => {
     <group>
       {particles.map(p => (
         <mesh key={p.id} position={[p.pos.x, p.pos.y, p.pos.z]}>
-          <sphereGeometry args={[0.07, 4, 4]} />
-          <meshBasicMaterial color="#ffcc00" toneMapped={false} />
+          <sphereGeometry args={[0.08, 4, 4]} />
+          <meshBasicMaterial color="#ffbd2e" toneMapped={false} />
         </mesh>
       ))}
     </group>
   );
 });
 
-import { useFrame } from '@react-three/fiber';
+// Panning camera while in Lobby state
+function CinematicCamera() {
+  const { camera } = useThree();
+  
+  useFrame((state) => {
+    const time = state.clock.getElapsedTime() * 0.06; // Panning camera speed
+    const x = Math.sin(time) * 36;
+    const z = Math.cos(time) * 36;
+    camera.position.set(x, 11, z);
+    camera.lookAt(new THREE.Vector3(0, 2, 0));
+    camera.fov = 68;
+    camera.updateProjectionMatrix();
+  });
+
+  return null;
+}
+
+// Grenades physics manager running inside the R3F Frame Loop
+function GrenadesManager({ grenades, setGrenades, onExplode }) {
+  useFrame((state, delta) => {
+    if (grenades.length === 0) return;
+    const d = Math.min(delta, 0.1);
+
+    setGrenades(prev => {
+      let expired = false;
+      const updated = prev.map(g => {
+        // Gravity
+        g.vel.y -= 9.8 * d;
+        // Position offset
+        g.pos.addScaledVector(g.vel, d);
+
+        // Floor bounce check
+        if (g.pos.y < 0.2) {
+          g.pos.y = 0.2;
+          g.vel.y = -g.vel.y * 0.45; // loss bounce
+          g.vel.x *= 0.65; // friction
+          g.vel.z *= 0.65;
+        }
+
+        g.age += d;
+
+        // Trigger explosion after 1.5s fuse
+        if (g.age >= 1.5) {
+          expired = true;
+          // Timeout execution to avoid React state batch update warnings
+          setTimeout(() => {
+            onExplode(g.pos.clone());
+          }, 0);
+          return null; // filter out
+        }
+        return { ...g };
+      }).filter(Boolean);
+
+      return expired ? updated : updated;
+    });
+  });
+
+  return null;
+}
 
 export default function App() {
   const [gameState, setGameState] = useState('lobby'); // 'lobby' | 'game'
