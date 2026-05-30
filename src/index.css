@@ -1,0 +1,287 @@
+:root {
+  --bg-primary: #0a0b0d;
+  --bg-card: rgba(18, 22, 28, 0.85);
+  --color-cyan: #00f0ff;
+  --color-cyan-glow: rgba(0, 240, 255, 0.4);
+  --color-orange: #ff6c00;
+  --color-orange-glow: rgba(255, 108, 0, 0.4);
+  --color-red: #ff3b30;
+  --color-green: #34c759;
+  --color-yellow: #ffcc00;
+  --font-hud: 'Orbitron', -apple-system, sans-serif;
+  --font-ui: 'Inter', sans-serif;
+  --border-glow: 1px solid rgba(0, 240, 255, 0.2);
+  --border-glow-orange: 1px solid rgba(255, 108, 0, 0.25);
+  --shadow-cyan: 0 0 15px rgba(0, 240, 255, 0.25);
+  --shadow-red: 0 0 20px rgba(255, 59, 48, 0.4);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+body, html, #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-primary);
+  color: #e0e5eb;
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Button & UI styling */
+button, input, select {
+  font-family: var(--font-ui);
+}
+
+/* Cyberpunk Glassmorphism */
+.glass-panel {
+  background: var(--bg-card);
+  backdrop-filter: blur(16px);
+  border: var(--border-glow);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5), var(--shadow-cyan);
+}
+
+.glass-panel-orange {
+  background: var(--bg-card);
+  backdrop-filter: blur(16px);
+  border: var(--border-glow-orange);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5), 0 0 15px rgba(255, 108, 0, 0.15);
+}
+
+/* Helmet overlay styling */
+.hud-helmet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+  box-shadow: inset 0 0 100px rgba(0, 240, 255, 0.08);
+}
+
+.hud-helmet::before {
+  content: " ";
+  display: block;
+  position: absolute;
+  top: 0; left: 0; bottom: 0; right: 0;
+  background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.12) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+  background-size: 100% 4px, 6px 100%;
+  z-index: 11;
+}
+
+/* Damage red screen vignette */
+.damage-flash {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+  box-shadow: inset 0 0 80px rgba(255, 59, 48, 0.7);
+  background: rgba(255, 59, 48, 0.08);
+  opacity: 0;
+  transition: opacity 0.1s ease-out;
+}
+
+.damage-flash.active {
+  opacity: 1;
+  animation: flash-pulse 0.4s ease-out forwards;
+}
+
+@keyframes flash-pulse {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Scrollbar styles */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(10, 11, 13, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-cyan);
+  border-radius: 3px;
+}
+
+/* Crosshair center */
+.crosshair-container {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 12;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 60px;
+  height: 60px;
+}
+
+.crosshair-dot {
+  width: 4px;
+  height: 4px;
+  background-color: var(--color-cyan);
+  border-radius: 50%;
+  box-shadow: 0 0 5px var(--color-cyan);
+}
+
+.crosshair-line {
+  position: absolute;
+  background-color: var(--color-cyan);
+  box-shadow: 0 0 3px var(--color-cyan);
+  transition: transform 0.05s ease-out;
+}
+
+.crosshair-top {
+  width: 2px;
+  height: 10px;
+  top: 8px;
+}
+
+.crosshair-bottom {
+  width: 2px;
+  height: 10px;
+  bottom: 8px;
+}
+
+.crosshair-left {
+  width: 10px;
+  height: 2px;
+  left: 8px;
+}
+
+.crosshair-right {
+  width: 10px;
+  height: 2px;
+  right: 8px;
+}
+
+.crosshair-spread-active .crosshair-top { transform: translateY(-8px); }
+.crosshair-spread-active .crosshair-bottom { transform: translateY(8px); }
+.crosshair-spread-active .crosshair-left { transform: translateX(-8px); }
+.crosshair-spread-active .crosshair-right { transform: translateX(8px); }
+
+/* Hitmarker overlay */
+.hitmarker {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.hitmarker.active {
+  animation: hitmarker-fade 0.25s ease-out forwards;
+}
+
+.hitmarker-line {
+  position: absolute;
+  width: 2px;
+  height: 8px;
+  background-color: var(--color-red);
+  box-shadow: 0 0 4px var(--color-red);
+}
+
+/* Four diagonal lines */
+.hitmarker-line:nth-child(1) { top: 0; left: 0; transform: rotate(45deg); }
+.hitmarker-line:nth-child(2) { top: 0; right: 0; transform: rotate(-45deg); }
+.hitmarker-line:nth-child(3) { bottom: 0; left: 0; transform: rotate(-45deg); }
+.hitmarker-line:nth-child(4) { bottom: 0; right: 0; transform: rotate(45deg); }
+
+@keyframes hitmarker-fade {
+  0% { opacity: 0; transform: scale(1.4); }
+  10% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Cyber HUD Elements */
+.hud-text {
+  font-family: var(--font-hud);
+  color: var(--color-cyan);
+  text-shadow: 0 0 5px var(--color-cyan-glow);
+}
+
+.hud-text-orange {
+  font-family: var(--font-hud);
+  color: var(--color-orange);
+  text-shadow: 0 0 5px var(--color-orange-glow);
+}
+
+/* Tech Grid Background */
+.tech-grid {
+  background-image: 
+    linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
+  background-size: 30px 30px;
+}
+
+/* Glow effects */
+.glow-text-cyan {
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.7);
+}
+
+.glow-text-orange {
+  text-shadow: 0 0 10px rgba(255, 108, 0, 0.7);
+}
+
+.button-glow-cyan {
+  position: relative;
+  overflow: hidden;
+  transition: all 0.2s ease;
+  border: var(--border-glow);
+}
+.button-glow-cyan:hover {
+  background: var(--color-cyan);
+  color: var(--bg-primary) !important;
+  box-shadow: 0 0 20px var(--color-cyan);
+  transform: translateY(-2px);
+}
+.button-glow-cyan:active {
+  transform: translateY(0);
+}
+
+.button-glow-orange {
+  position: relative;
+  overflow: hidden;
+  transition: all 0.2s ease;
+  border: var(--border-glow-orange);
+}
+.button-glow-orange:hover {
+  background: var(--color-orange);
+  color: var(--bg-primary) !important;
+  box-shadow: 0 0 20px var(--color-orange);
+  transform: translateY(-2px);
+}
+.button-glow-orange:active {
+  transform: translateY(0);
+}
+
+/* Animations */
+@keyframes scanning {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100%); }
+}
+
+.scan-line {
+  position: absolute;
+  top: 0; left: 0; right: 0; height: 10px;
+  background: rgba(0, 240, 255, 0.05);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+  pointer-events: none;
+  animation: scanning 8s linear infinite;
+  z-index: 10;
+}

@@ -1,0 +1,443 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Canvas } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
+import * as THREE from 'three';
+import Lobby from './components/Lobby';
+import HUD from './components/HUD';
+import Arena from './components/Arena';
+import Player from './components/Player';
+import Enemies from './components/Enemies';
+import { supabaseService } from './services/supabase';
+import { audioSynth } from './services/audio';
+
+// Waypoints for AI Drones patrol patterns
+const DRONE_CONFIGS = [
+  {
+    id: 'drone_1',
+    x: -12, y: 3.5, z: -15,
+    hp: 100, maxHp: 100, speed: 3.5,
+    currentWaypoint: 0,
+    waypoints: [{ x: -12, z: -15 }, { x: -12, z: 10 }, { x: -30, z: -5 }]
+  },
+  {
+    id: 'drone_2',
+    x: 22, y: 4, z: -8,
+    hp: 100, maxHp: 100, speed: 4,
+    currentWaypoint: 0,
+    waypoints: [{ x: 22, z: -8 }, { x: 8, z: -25 }, { x: 28, z: -28 }]
+  },
+  {
+    id: 'drone_3',
+    x: 0, y: 3, z: -32,
+    hp: 120, maxHp: 120, speed: 2.2, // beefy drone
+    currentWaypoint: 0,
+    waypoints: [{ x: 0, z: -32 }, { x: -20, z: -32 }, { x: 20, z: -32 }]
+  },
+  {
+    id: 'drone_4',
+    x: -32, y: 3.2, z: 24,
+    hp: 80, maxHp: 80, speed: 5, // fast drone
+    currentWaypoint: 0,
+    waypoints: [{ x: -32, z: 24 }, { x: -10, z: 12 }, { x: -25, z: 32 }]
+  }
+];
+
+// 3D Impact Sparks Particle System
+const Sparks = React.forwardRef((props, ref) => {
+  const [particles, setParticles] = useState([]);
+
+  React.useImperativeHandle(ref, () => ({
+    trigger(point) {
+      const sparkCount = 15;
+      const newSparks = [];
+      for (let i = 0; i < sparkCount; i++) {
+        newSparks.push({
+          pos: point.clone(),
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 5,
+            Math.random() * 5 + 1.5,
+            (Math.random() - 0.5) * 5
+          ),
+          age: 0,
+          id: Math.random()
+        });
+      }
+      setParticles(prev => [...prev, ...newSparks]);
+    }
+  }));
+
+  // Update particle positions
+  useFrame((state, delta) => {
+    if (particles.length === 0) return;
+    const d = Math.min(delta, 0.1);
+
+    setParticles(prev =>
+      prev
+        .map(p => {
+          // Add velocity
+          p.pos.addScaledVector(p.vel, d);
+          // Apply gravity
+          p.vel.y -= 10 * d;
+          p.age += d;
+          return p;
+        })
+        .filter(p => p.age < 0.5) // lifespan 0.5s
+    );
+  });
+
+  return (
+    <group>
+      {particles.map(p => (
+        <mesh key={p.id} position={[p.pos.x, p.pos.y, p.pos.z]}>
+          <sphereGeometry args={[0.07, 4, 4]} />
+          <meshBasicMaterial color="#ffcc00" toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+});
+
+import { useFrame } from '@react-three/fiber';
+
+export default function App() {
+  const [gameState, setGameState] = useState('lobby'); // 'lobby' | 'game'
+  const [activeWeapon, setActiveWeapon] = useState('m4'); // 'm4' | 'sniper' | 'pistol'
+  
+  // Combat HUD states
+  const [health, setHealth] = useState(100);
+  const [shield, setShield] = useState(50);
+  const [score, setScore] = useState(0);
+  const [kills, setKills] = useState(0);
+  const [deaths, setDeaths] = useState(0);
+  const [level, setLevel] = useState(1);
+
+  // Weapon details
+  const [ammo, setAmmo] = useState(30);
+  const [isReloading, setIsReloading] = useState(false);
+
+  // Drones state
+  const [drones, setDrones] = useState(JSON.parse(JSON.stringify(DRONE_CONFIGS)));
+
+  // Interactive feedback
+  const [showDamageFlash, setShowDamageFlash] = useState(false);
+  const [showHitmarker, setShowHitmarker] = useState(false);
+  const [hitmarkerType, setHitmarkerType] = useState('body'); // 'body' | 'headshot'
+  const [damagePopups, setDamagePopups] = useState([]); // { id, text, x, y, z }
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
+
+  const sparksRef = useRef();
+
+  // Load stats from profile storage on start
+  useEffect(() => {
+    const profile = supabaseService.getOrCreateProfile();
+    setScore(profile.score || 0);
+    setKills(profile.kills || 0);
+    setDeaths(profile.deaths || 0);
+    setLevel(profile.level || 1);
+  }, []);
+
+  // Update ammo max limit when changing weapon
+  const getMagSize = (wpn) => {
+    if (wpn === 'sniper') return 5;
+    if (wpn === 'pistol') return 7;
+    return 30; // M4 Carbine
+  };
+
+  const maxAmmo = getMagSize(activeWeapon);
+
+  useEffect(() => {
+    setAmmo(maxAmmo);
+    setIsReloading(false);
+  }, [activeWeapon]);
+
+  // Pointer lock change listeners
+  useEffect(() => {
+    const handleLockChange = () => {
+      const isLocked = document.pointerLockElement !== null;
+      setIsPointerLocked(isLocked);
+    };
+    document.addEventListener('pointerlockchange', handleLockChange);
+    return () => {
+      document.removeEventListener('pointerlockchange', handleLockChange);
+    };
+  }, []);
+
+  // Sync stats update helper
+  const syncPlayerStats = async (updatedScore, updatedKills, updatedDeaths) => {
+    const nextLevel = Math.floor(updatedScore / 1000) + 1;
+    setLevel(nextLevel);
+
+    const stats = {
+      score: updatedScore,
+      kills: updatedKills,
+      deaths: updatedDeaths,
+      level: nextLevel
+    };
+    
+    // Save locally and push to Supabase if connected
+    await supabaseService.saveStats(stats);
+  };
+
+  // Register shooting hit on drone
+  const handleRegisterHit = (droneId, damage, isHeadshot, hitPoint) => {
+    // Play hitmarker ping sound
+    audioSynth.playHitmarker();
+    
+    // Set hitmarker indicators
+    setHitmarkerType(isHeadshot ? 'headshot' : 'body');
+    setShowHitmarker(true);
+    setTimeout(() => setShowHitmarker(false), 200);
+
+    // Spawn floating damage numbers in 3D
+    const popupId = Math.random().toString();
+    const label = isHeadshot ? `-${damage} CRITICAL` : `-${damage}`;
+    const newPopup = {
+      id: popupId,
+      text: label,
+      x: hitPoint.x,
+      y: hitPoint.y + 0.3,
+      z: hitPoint.z,
+      isHeadshot
+    };
+    setDamagePopups(prev => [...prev, newPopup]);
+    
+    // Fade out damage popup after 0.8s
+    setTimeout(() => {
+      setDamagePopups(prev => prev.filter(p => p.id !== popupId));
+    }, 800);
+
+    // Subtract HP from target
+    setDrones(prev =>
+      prev.map(d => {
+        if (d.id === droneId) {
+          const nextHp = Math.max(0, d.hp - damage);
+          
+          // Check if drone was destroyed
+          if (nextHp === 0 && d.hp > 0) {
+            handleDroneDestruction(d);
+          }
+          return { ...d, hp: nextHp };
+        }
+        return d;
+      })
+    );
+  };
+
+  // Handle destroyed drone
+  const handleDroneDestruction = (destroyedDrone) => {
+    audioSynth.playExplosion();
+
+    // Reward player points
+    const rewardScore = destroyedDrone.maxHp === 120 ? 150 : 100; // heavier drone gives more score
+    const nextScore = score + rewardScore;
+    const nextKills = kills + 1;
+
+    setScore(nextScore);
+    setKills(nextKills);
+    syncPlayerStats(nextScore, nextKills, deaths);
+
+    // Respawn target dummy after 4 seconds
+    setTimeout(() => {
+      setDrones(prev =>
+        prev.map(d => {
+          if (d.id === destroyedDrone.id) {
+            return {
+              ...d,
+              hp: d.maxHp,
+              x: d.waypoints[0].x,
+              z: d.waypoints[0].z,
+              currentWaypoint: 0
+            };
+          }
+          return d;
+        })
+      );
+    }, 4000);
+  };
+
+  // Handle taking damage
+  const handlePlayerDamage = (amount) => {
+    if (gameState !== 'game' || !isPointerLocked) return;
+
+    // Apply shield absorption if available
+    let nextShield = shield;
+    let nextHealth = health;
+
+    if (shield > 0) {
+      const absorbed = Math.min(shield, amount);
+      nextShield -= absorbed;
+      amount -= absorbed;
+    }
+
+    if (amount > 0) {
+      nextHealth = Math.max(0, health - amount);
+    }
+
+    setShield(nextShield);
+    setHealth(nextHealth);
+
+    // Triggers damage screen warning flash
+    setShowDamageFlash(true);
+    setTimeout(() => setShowDamageFlash(false), 300);
+
+    // Grunt sound effect
+    audioSynth.playHurt();
+
+    // If player falls in battle, trigger defeat reset
+    if (nextHealth <= 0) {
+      handlePlayerDefeat();
+    }
+  };
+
+  // Handle player death
+  const handlePlayerDefeat = () => {
+    audioSynth.playExplosion();
+
+    const nextDeaths = deaths + 1;
+    setDeaths(nextDeaths);
+    
+    // Penalize score slightly (mimic COD rank practice penalty)
+    const nextScore = Math.max(0, score - 200);
+    setScore(nextScore);
+    syncPlayerStats(nextScore, kills, nextDeaths);
+
+    // Reset values
+    setHealth(100);
+    setShield(50);
+
+    // Force unlock pointer to alert player
+    document.exitPointerLock();
+  };
+
+  const handleStartGame = () => {
+    // Reset layout elements
+    setHealth(100);
+    setShield(50);
+    setDrones(JSON.parse(JSON.stringify(DRONE_CONFIGS)));
+    setGameState('game');
+  };
+
+  const handleExitGame = () => {
+    // Force release pointer lock
+    try {
+      document.exitPointerLock();
+    } catch (e) {}
+    setGameState('lobby');
+  };
+
+  return (
+    <div className="relative w-full h-full">
+      {/* 1. MAIN LOBBY SCREEN */}
+      {gameState === 'lobby' && (
+        <Lobby
+          onStartGame={handleStartGame}
+          activeWeapon={activeWeapon}
+          setActiveWeapon={setActiveWeapon}
+        />
+      )}
+
+      {/* 2. GAME DRILL SCREEN */}
+      {gameState === 'game' && (
+        <>
+          {/* HUD OVERLAY VIEW */}
+          <HUD
+            ammo={ammo}
+            maxAmmo={maxAmmo}
+            activeWeapon={activeWeapon}
+            isReloading={isReloading}
+            health={health}
+            shield={shield}
+            score={score}
+            kills={kills}
+            showHitmarker={showHitmarker}
+            hitmarkerType={hitmarkerType}
+            showDamageFlash={showDamageFlash}
+            isPointerLocked={isPointerLocked}
+            onExitGame={handleExitGame}
+          />
+
+          {/* THREE.JS GAME WINDOW */}
+          <Canvas
+            shadows
+            style={{ width: '100vw', height: '100vh', display: 'block' }}
+            camera={{ position: [0, 1.6, 25], fov: 75, near: 0.1, far: 200 }}
+            onCreated={({ gl }) => {
+              gl.shadowMap.enabled = true;
+              gl.shadowMap.type = THREE.PCFSoftShadowMap;
+            }}
+          >
+            {/* Dark atmosphere sky fog */}
+            <color attach="background" args={['#0a0b0d']} />
+            <fog attach="fog" args={['#0a0b0d', 15, 65]} />
+
+            {/* Solid Training Arena Level */}
+            <Arena />
+
+            {/* AI Enemy Drones */}
+            <Enemies
+              drones={drones.filter(d => d.hp > 0)} // only render living drones
+              setDrones={setDrones}
+              onPlayerDamage={handlePlayerDamage}
+              isGameActive={isPointerLocked}
+            />
+
+            {/* Impact bullet sparks */}
+            <Sparks ref={sparksRef} />
+
+            {/* Player Controls & Raycast logic */}
+            <Player
+              activeWeapon={activeWeapon}
+              ammo={ammo}
+              setAmmo={setAmmo}
+              maxAmmo={maxAmmo}
+              isReloading={isReloading}
+              setIsReloading={setIsReloading}
+              score={score}
+              setScore={setScore}
+              kills={kills}
+              setKills={setKills}
+              health={health}
+              onTakeDamage={handlePlayerDamage}
+              registerHit={handleRegisterHit}
+              sparksRef={sparksRef}
+              drones={drones.filter(d => d.hp > 0)}
+            />
+
+            {/* Render 3D floating damage number overlays */}
+            {damagePopups.map((popup) => (
+              <Html
+                key={popup.id}
+                position={[popup.x, popup.y, popup.z]}
+                center
+                distanceFactor={10}
+              >
+                <div style={{
+                  color: popup.isHeadshot ? '#ff3b30' : '#ff9c00',
+                  fontWeight: 'bold',
+                  fontFamily: "'Orbitron', sans-serif",
+                  fontSize: popup.isHeadshot ? '16px' : '12px',
+                  textShadow: '0 0 5px rgba(0,0,0,0.9), 0 0 8px currentColor',
+                  whiteSpace: 'nowrap',
+                  animation: 'float-up-fade 0.8s ease-out forwards',
+                  pointerEvents: 'none'
+                }}>
+                  {popup.text}
+                </div>
+              </Html>
+            ))}
+          </Canvas>
+
+          {/* Simple floating numbers CSS Animation injecting inline */}
+          <style>{`
+            @keyframes float-up-fade {
+              0% { transform: translateY(0) scale(0.8); opacity: 0; }
+              15% { transform: translateY(-10px) scale(1.1); opacity: 1; }
+              85% { opacity: 1; }
+              100% { transform: translateY(-30px) scale(0.9); opacity: 0; }
+            }
+          `}</style>
+        </>
+      )}
+    </div>
+  );
+}
