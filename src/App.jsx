@@ -362,21 +362,85 @@ export default function App() {
     // Reset values
     setHealth(100);
     setShield(50);
+    setGrenadesCount(2);
 
     // Force unlock pointer to alert player
     document.exitPointerLock();
   };
 
+  // Launcher handle for grenades
+  const handleThrowGrenade = (pos, vel) => {
+    // Pin pull click sound
+    audioSynth.playClick(new (window.AudioContext || window.webkitAudioContext)(), 0, 800, 0.08);
+
+    const id = Math.random().toString();
+    const newGrenade = {
+      id,
+      pos,
+      vel,
+      age: 0
+    };
+    setGrenades(prev => [...prev, newGrenade]);
+  };
+
+  // Handle grenade detonation
+  const handleGrenadeExplosion = (explosionPos) => {
+    audioSynth.playExplosion();
+
+    // Sparks twice for heavy blast look
+    if (sparksRef.current) {
+      sparksRef.current.trigger(explosionPos);
+      sparksRef.current.trigger(explosionPos);
+    }
+
+    // Splash damage calculations
+    const explosionRadius = 9.5;
+    const maxExplosionDamage = 110;
+
+    setDrones(prev =>
+      prev.map(d => {
+        const dronePos = new THREE.Vector3(d.x, d.y, d.z);
+        const dist = explosionPos.distanceTo(dronePos);
+
+        if (dist < explosionRadius) {
+          const fraction = 1 - (dist / explosionRadius);
+          const dmg = Math.round(maxExplosionDamage * fraction);
+
+          // Register damage numbers popup
+          const popupId = Math.random().toString();
+          const newPopup = {
+            id: popupId,
+            text: `-${dmg} BLAST`,
+            x: d.x,
+            y: d.y + 0.5,
+            z: d.z,
+            isHeadshot: false
+          };
+          setDamagePopups(pop => [...pop, newPopup]);
+          setTimeout(() => {
+            setDamagePopups(pop => pop.filter(p => p.id !== popupId));
+          }, 800);
+
+          const nextHp = Math.max(0, d.hp - dmg);
+          if (nextHp === 0 && d.hp > 0) {
+            handleDroneDestruction(d);
+          }
+          return { ...d, hp: nextHp };
+        }
+        return d;
+      })
+    );
+  };
+
   const handleStartGame = () => {
-    // Reset layout elements
     setHealth(100);
     setShield(50);
+    setGrenadesCount(2);
     setDrones(JSON.parse(JSON.stringify(DRONE_CONFIGS)));
     setGameState('game');
   };
 
   const handleExitGame = () => {
-    // Force release pointer lock
     try {
       document.exitPointerLock();
     } catch (e) {}
