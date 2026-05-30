@@ -442,8 +442,9 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-full h-full">
-      {/* 1. MAIN LOBBY SCREEN */}
+    <div className="relative w-full h-full" style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
+      
+      {/* 1. LOBBY UI OVERLAY */}
       {gameState === 'lobby' && (
         <Lobby
           onStartGame={handleStartGame}
@@ -452,108 +453,133 @@ export default function App() {
         />
       )}
 
-      {/* 2. GAME DRILL SCREEN */}
+      {/* 2. GAME HUD OVERLAY */}
       {gameState === 'game' && (
-        <>
-          {/* HUD OVERLAY VIEW */}
-          <HUD
-            ammo={ammo}
-            maxAmmo={maxAmmo}
-            activeWeapon={activeWeapon}
-            isReloading={isReloading}
-            health={health}
-            shield={shield}
-            score={score}
-            kills={kills}
-            showHitmarker={showHitmarker}
-            hitmarkerType={hitmarkerType}
-            showDamageFlash={showDamageFlash}
-            isPointerLocked={isPointerLocked}
-            onExitGame={handleExitGame}
-          />
-
-          {/* THREE.JS GAME WINDOW */}
-          <Canvas
-            shadows
-            style={{ width: '100vw', height: '100vh', display: 'block' }}
-            camera={{ position: [0, 1.6, 25], fov: 75, near: 0.1, far: 200 }}
-            onCreated={({ gl }) => {
-              gl.shadowMap.enabled = true;
-              gl.shadowMap.type = THREE.PCFSoftShadowMap;
-            }}
-          >
-            {/* Dark atmosphere sky fog */}
-            <color attach="background" args={['#0a0b0d']} />
-            <fog attach="fog" args={['#0a0b0d', 15, 65]} />
-
-            {/* Solid Training Arena Level */}
-            <Arena />
-
-            {/* AI Enemy Drones */}
-            <Enemies
-              drones={drones.filter(d => d.hp > 0)} // only render living drones
-              setDrones={setDrones}
-              onPlayerDamage={handlePlayerDamage}
-              isGameActive={isPointerLocked}
-            />
-
-            {/* Impact bullet sparks */}
-            <Sparks ref={sparksRef} />
-
-            {/* Player Controls & Raycast logic */}
-            <Player
-              activeWeapon={activeWeapon}
-              ammo={ammo}
-              setAmmo={setAmmo}
-              maxAmmo={maxAmmo}
-              isReloading={isReloading}
-              setIsReloading={setIsReloading}
-              score={score}
-              setScore={setScore}
-              kills={kills}
-              setKills={setKills}
-              health={health}
-              onTakeDamage={handlePlayerDamage}
-              registerHit={handleRegisterHit}
-              sparksRef={sparksRef}
-              drones={drones.filter(d => d.hp > 0)}
-            />
-
-            {/* Render 3D floating damage number overlays */}
-            {damagePopups.map((popup) => (
-              <Html
-                key={popup.id}
-                position={[popup.x, popup.y, popup.z]}
-                center
-                distanceFactor={10}
-              >
-                <div style={{
-                  color: popup.isHeadshot ? '#ff3b30' : '#ff9c00',
-                  fontWeight: 'bold',
-                  fontFamily: "'Orbitron', sans-serif",
-                  fontSize: popup.isHeadshot ? '16px' : '12px',
-                  textShadow: '0 0 5px rgba(0,0,0,0.9), 0 0 8px currentColor',
-                  whiteSpace: 'nowrap',
-                  animation: 'float-up-fade 0.8s ease-out forwards',
-                  pointerEvents: 'none'
-                }}>
-                  {popup.text}
-                </div>
-              </Html>
-            ))}
-          </Canvas>
-
-          {/* Simple floating numbers CSS Animation injecting inline */}
-          <style>{`
-            @keyframes float-up-fade {
-              0% { transform: translateY(0) scale(0.8); opacity: 0; }
-              15% { transform: translateY(-10px) scale(1.1); opacity: 1; }
-              85% { opacity: 1; }
-              100% { transform: translateY(-30px) scale(0.9); opacity: 0; }
-            }
-          `}</style>
-        </>
+        <HUD
+          ammo={ammo}
+          maxAmmo={maxAmmo}
+          activeWeapon={activeWeapon}
+          isReloading={isReloading}
+          health={health}
+          shield={shield}
+          score={score}
+          kills={kills}
+          showHitmarker={showHitmarker}
+          hitmarkerType={hitmarkerType}
+          showDamageFlash={showDamageFlash}
+          isPointerLocked={isPointerLocked}
+          onExitGame={handleExitGame}
+          playerRotation={playerRotation}
+          playerPosition={playerPosition}
+          drones={drones.filter(d => d.hp > 0)}
+          grenadesCount={grenadesCount}
+        />
       )}
+
+      {/* 3. PERSISTENT 3D CANVAS WORLD */}
+      <Canvas
+        shadows
+        style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 10 }}
+        camera={{ position: [0, 1.6, 25], fov: 75, near: 0.1, far: 200 }}
+        onCreated={({ gl }) => {
+          gl.shadowMap.enabled = true;
+          gl.shadowMap.type = THREE.PCFSoftShadowMap;
+        }}
+      >
+        {/* Sky shader and fog limits */}
+        <color attach="background" args={['#0a0b0d']} />
+        <fog attach="fog" args={['#0a0b0d', 15, 65]} />
+
+        {/* Level static objects */}
+        <Arena />
+
+        {/* AI Drone soldiers */}
+        <Enemies
+          drones={drones.filter(d => d.hp > 0)}
+          setDrones={setDrones}
+          onPlayerDamage={handlePlayerDamage}
+          isGameActive={gameState === 'game' && isPointerLocked}
+        />
+
+        {/* Gunshot wall collision impact sparks */}
+        <Sparks ref={sparksRef} />
+
+        {/* Grenade physics updates */}
+        <GrenadesManager
+          grenades={grenades}
+          setGrenades={setGrenades}
+          onExplode={handleGrenadeExplosion}
+        />
+
+        {/* Throwable grenades 3D rendering meshes */}
+        {grenades.map(g => (
+          <mesh key={g.id} position={[g.pos.x, g.pos.y, g.pos.z]} castShadow>
+            <sphereGeometry args={[0.18, 8, 8]} />
+            <meshStandardMaterial color="#304030" roughness={0.7} metalness={0.9} />
+          </mesh>
+        ))}
+
+        {/* Cinematic camera in menu, Pointer controls in game */}
+        {gameState === 'lobby' ? (
+          <CinematicCamera />
+        ) : (
+          <Player
+            activeWeapon={activeWeapon}
+            ammo={ammo}
+            setAmmo={setAmmo}
+            maxAmmo={maxAmmo}
+            isReloading={isReloading}
+            setIsReloading={setIsReloading}
+            score={score}
+            setScore={setScore}
+            kills={kills}
+            setKills={setKills}
+            health={health}
+            onTakeDamage={handlePlayerDamage}
+            registerHit={handleRegisterHit}
+            sparksRef={sparksRef}
+            drones={drones.filter(d => d.hp > 0)}
+            onPlayerMove={setPlayerPosition}
+            onPlayerRotate={setPlayerRotation}
+            onThrowGrenade={handleThrowGrenade}
+            grenadesCount={grenadesCount}
+            setGrenadesCount={setGrenadesCount}
+          />
+        )}
+
+        {/* Projecting 3D floating damage labels */}
+        {damagePopups.map((popup) => (
+          <Html
+            key={popup.id}
+            position={[popup.x, popup.y, popup.z]}
+            center
+            distanceFactor={10}
+          >
+            <div style={{
+              color: popup.isHeadshot ? '#ff3b30' : '#ffcc00',
+              fontWeight: 'bold',
+              fontFamily: "'Orbitron', sans-serif",
+              fontSize: popup.isHeadshot ? '16px' : '12px',
+              textShadow: '0 0 5px rgba(0,0,0,0.9), 0 0 8px currentColor',
+              whiteSpace: 'nowrap',
+              animation: 'float-up-fade 0.8s ease-out forwards',
+              pointerEvents: 'none'
+            }}>
+              {popup.text}
+            </div>
+          </Html>
+        ))}
+      </Canvas>
+
+      {/* Floating numbers keyframes */}
+      <style>{`
+        @keyframes float-up-fade {
+          0% { transform: translateY(0) scale(0.85); opacity: 0; }
+          15% { transform: translateY(-10px) scale(1.1); opacity: 1; }
+          80% { opacity: 1; }
+          100% { transform: translateY(-30px) scale(0.9); opacity: 0; }
+        }
+      `}</style>
     </div>
   );
 }
