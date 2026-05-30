@@ -28,7 +28,12 @@ export default function Player({
   health,
   registerHit, // callback to register hit on targets
   sparksRef,   // ref to trigger sparks at coordinate
-  drones       // array of active drones
+  drones,      // array of active drones
+  onPlayerMove,
+  onPlayerRotate,
+  onThrowGrenade,
+  grenadesCount,
+  setGrenadesCount
 }) {
   const { camera, scene } = useThree();
   const controlsRef = useRef();
@@ -69,6 +74,20 @@ export default function Player({
       }
       if (k === 'r') {
         handleReload();
+      }
+      if (k === 'g') {
+        if (grenadesCount > 0 && !isReloading) {
+          setGrenadesCount(prev => prev - 1);
+          const spawnPos = playerPos.current.clone();
+          spawnPos.y += currentHeight.current - 0.2; // camera height offset
+          
+          // Calculate lob velocity based on camera heading
+          const launchDir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
+          launchDir.y += 0.25; // lob slightly upward
+          launchDir.normalize().multiplyScalar(14.5); // speed
+
+          onThrowGrenade(spawnPos, launchDir);
+        }
       }
     };
 
@@ -121,7 +140,7 @@ export default function Player({
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('contextmenu', preventContextMenu);
     };
-  }, [ammo, isReloading, activeWeapon, drones]);
+  }, [ammo, isReloading, activeWeapon, drones, grenadesCount]);
 
   // Handle shooting logic
   const handleShoot = () => {
@@ -308,6 +327,14 @@ export default function Player({
     // Sync camera XZ coordinate to player
     camera.position.x = playerPos.current.x;
     camera.position.z = playerPos.current.z;
+
+    // Report location and angle for minimap HUD
+    if (onPlayerMove) {
+      onPlayerMove({ x: playerPos.current.x, z: playerPos.current.z });
+    }
+    if (onPlayerRotate) {
+      onPlayerRotate(camera.rotation.y);
+    }
 
     // 5. ADS CAMERA FOV LERP
     let targetFov = 75; // Standard FOV
