@@ -172,15 +172,21 @@ export default function App() {
   // Weapon details
   const [ammo, setAmmo] = useState(30);
   const [isReloading, setIsReloading] = useState(false);
+  const [grenadesCount, setGrenadesCount] = useState(2); // Tactical frags slot
 
-  // Drones state
+  // Minimap tracking coordinates
+  const [playerPosition, setPlayerPosition] = useState({ x: 0, z: 25 });
+  const [playerRotation, setPlayerRotation] = useState(0);
+
+  // Active grenades & drones state
+  const [grenades, setGrenades] = useState([]);
   const [drones, setDrones] = useState(JSON.parse(JSON.stringify(DRONE_CONFIGS)));
 
-  // Interactive feedback
+  // Interactive feedback triggers
   const [showDamageFlash, setShowDamageFlash] = useState(false);
   const [showHitmarker, setShowHitmarker] = useState(false);
   const [hitmarkerType, setHitmarkerType] = useState('body'); // 'body' | 'headshot'
-  const [damagePopups, setDamagePopups] = useState([]); // { id, text, x, y, z }
+  const [damagePopups, setDamagePopups] = useState([]); // { id, text, x, y, z, isHeadshot }
   const [isPointerLocked, setIsPointerLocked] = useState(false);
 
   const sparksRef = useRef();
@@ -207,18 +213,6 @@ export default function App() {
     setAmmo(maxAmmo);
     setIsReloading(false);
   }, [activeWeapon]);
-
-  // Pointer lock change listeners
-  useEffect(() => {
-    const handleLockChange = () => {
-      const isLocked = document.pointerLockElement !== null;
-      setIsPointerLocked(isLocked);
-    };
-    document.addEventListener('pointerlockchange', handleLockChange);
-    return () => {
-      document.removeEventListener('pointerlockchange', handleLockChange);
-    };
-  }, []);
 
   // Sync stats update helper
   const syncPlayerStats = async (updatedScore, updatedKills, updatedDeaths) => {
